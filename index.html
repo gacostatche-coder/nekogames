@@ -1470,7 +1470,7 @@ function cardModal(s, m) {
     langBtns + '<div class="stack" style="gap:8px"><h3 class="lbl">Condición</h3><div class="condlist">' + condRows + "</div></div>" +
     '<div class="addbox"><div style="flex:1 1 160px"><span class="muted" style="font-size:13px">' + (selIt ? esc(p.set + " · " + FINISH_LABEL[finish] + " · " + selIt.cond + langSuffix(selIt.lang)) + (inCart ? " · " + inCart + " en tu carrito" : "") : "Sin stock en este acabado") + '</span><div class="price" style="font-size:26px">' + (unit != null ? money(unit * qty) : "—") + "</div></div>" +
     '<div class="stepper"><button type="button" data-act="cmQty" data-d="-1" aria-label="Quitar uno">−</button><span class="num">' + qty + '</span><button type="button" data-act="cmQty" data-d="1" aria-label="Agregar uno"' + (qty >= maxQ ? " disabled" : "") + ">+</button></div>" +
-    '<button type="button" class="sbtn acc" data-act="cmAdd" data-inv="' + (selIt ? selIt.id : "") + '" data-q="' + qty + '"' + (selIt && maxQ > 0 ? "" : " disabled") + ">" + (maxQ > 0 || !selIt ? "Agregar al carrito" : "Ya tienes todo el stock") + "</button>" +
+    (selIt && selIt.noCredit ? ncStoreNote() : "") + '<button type="button" class="sbtn acc" data-act="cmAdd" data-inv="' + (selIt ? selIt.id : "") + '" data-q="' + qty + '"' + (selIt && maxQ > 0 ? "" : " disabled") + ">" + (maxQ > 0 || !selIt ? "Agregar al carrito" : "Ya tienes todo el stock") + "</button>" +
     '<button type="button" class="sbtn" data-act="wishToggle" data-id="' + p.id + '" aria-pressed="' + wished + '">' + (wished ? ICON.heartFill + "En tu wishlist" : ICON.heart + "Wishlist") + "</button></div>" +
     "</div></div></div>";
 }
@@ -1556,6 +1556,8 @@ function admInventory(s) {
     if (F.price === "auto" && i.fixed) return false;
     if (F.stock === "in" && i.qty <= 0) return false;
     if (F.stock === "out" && i.qty > 0) return false;
+    if (F.credit === "block" && !i.noCredit) return false;
+    if (F.credit === "ok" && i.noCredit) return false;
     return true;
   }).sort(function (a, b) { return b.addedAt - a.addedAt; });
   function sel(k, label, opts) {
@@ -1572,26 +1574,28 @@ function admInventory(s) {
     sel("format", "Formato", [["all", "Todos"]].concat(FORMATS)) +
     sel("price", "Precio", [["all", "Todos"], ["fixed", "Solo precio fijo"], ["auto", "Solo automático"]]) +
     sel("stock", "Existencia", [["all", "Todas"], ["in", "Con stock"], ["out", "Agotadas"]]) +
+    sel("credit", "Crédito de tienda", [["all", "Todas"], ["ok", "Crédito permitido"], ["block", "Crédito bloqueado"]]) +
     (anyF ? '<button type="button" class="btn sm" data-act="invFClear" style="align-self:end">Limpiar filtros</button>' : "") + "</div>";
+  ui._invIds = list.map(function (i) { return i.id; });
   var rows = list.map(function (i) {
     var p = printOf(i.printId), base = basePrice(s, p, i.finish), u = unitPrice(s, i), del = ui.confirmDel === i.id;
     var plat = base != null ? '<span class="mono">US$' + base.toFixed(2) + '</span><br><span class="muted" style="font-size:12px">≈ ' + money(base * pr.fx) + " MXN</span>" : '<span class="pill warn">Sin precio</span>';
     var how = i.fixed ? "Precio fijo" : (base != null ? "+" + pr.margin + "% · " + i.cond + " " + (pr.cond[i.cond] || 100) + "%" : "Pon precio fijo");
-    return '<tr class="' + (i.fixed ? "is-fixed" : "") + '"><td><div class="row" style="gap:10px;flex-wrap:nowrap">' + thumb(p) + '<div style="min-width:0"><strong>' + esc(p.name) + '</strong><br><span class="mono muted" style="font-size:12px">' + esc(p.set) + " · #" + esc(p.num) + " · " + FINISH_LABEL[i.finish] + " · " + i.cond + " · " + esc(i.lang) + "</span></div></div></td>" +
+    return '<tr class="' + (i.fixed ? "is-fixed" : "") + '"><td><div class="row" style="gap:10px;flex-wrap:nowrap">' + thumb(p) + '<div style="min-width:0"><strong>' + esc(p.name) + '</strong>' + ncTag(i) + '<br><span class="mono muted" style="font-size:12px">' + esc(p.set) + " · #" + esc(p.num) + " · " + FINISH_LABEL[i.finish] + " · " + i.cond + " · " + esc(i.lang) + "</span></div></div></td>" +
       '<td><label class="sr" for="q-' + i.id + '">Cantidad</label><input id="q-' + i.id + '" class="qty-inp num" type="number" min="0" value="' + i.qty + '" data-change="invQty" data-id="' + i.id + '"></td>' +
       '<td style="white-space:nowrap' + (i.fixed ? ";opacity:.55" : "") + '">' + plat + "</td>" +
       '<td><div class="row" style="gap:8px;flex-wrap:nowrap"><label class="fixchk" for="fx-' + i.id + '"><input id="fx-' + i.id + '" type="checkbox" data-change="invFixed" data-id="' + i.id + '"' + (i.fixed ? " checked" : "") + '><span class="sr">Precio fijo para ' + esc(p.name) + "</span></label>" +
       '<label class="sr" for="fp-' + i.id + '">Precio fijo en MXN</label><input id="fp-' + i.id + '" class="qty-inp mono" style="width:104px" type="number" min="0" step="1" placeholder="—" value="' + (i.fixed && i.price != null ? i.price : "") + '" data-change="invFixedPrice" data-id="' + i.id + '"' + (i.fixed ? "" : " disabled") + "></div></td>" +
       '<td class="num" style="white-space:nowrap"><strong>' + money(u) + '</strong> <span class="pill ' + (i.fixed ? "brand" : "neu") + '">' + (i.fixed ? "fijo" : "auto") + '</span><br><span class="muted" style="font-size:12px">' + esc(how) + "</span></td>" +
-      "<td>" + (del ? '<div class="row" style="gap:6px;flex-wrap:nowrap"><span style="font-size:13px">¿Eliminar?</span><button type="button" class="btn sm danger" data-act="invDel" data-id="' + i.id + '">Sí</button><button type="button" class="btn sm" data-act="invDelCancel">No</button></div>'
+      ncCell("inv", i) + "<td>" + (del ? '<div class="row" style="gap:6px;flex-wrap:nowrap"><span style="font-size:13px">¿Eliminar?</span><button type="button" class="btn sm danger" data-act="invDel" data-id="' + i.id + '">Sí</button><button type="button" class="btn sm" data-act="invDelCancel">No</button></div>'
         : '<button type="button" class="btn sm danger" data-act="invDelAsk" data-id="' + i.id + '">Eliminar</button>') + "</td></tr>";
   }).join("");
   return '<div class="head"><div><h1>Inventario de cartas</h1><p class="muted" style="margin:0">El precio de plataforma es el que traemos de ' + srcLabel + '. El precio en tienda aplica tu ganancia de ' + pr.margin + "%, el tipo de cambio de $" + pr.fx + " y el % de cada condición. Lo cambias en <button type=\"button\" class=\"linkbtn\" data-act=\"adminTab\" data-tab=\"precios\">Precios y margen</button>.</p></div>" +
     '<div class="row" style="gap:8px"><button type="button" class="btn" data-act="invCsv">Descargar CSV</button><button type="button" class="btn pri" data-act="addCard">Agregar carta</button></div></div>' +
     '<div class="kpis"><div class="kpi"><span>Cartas en stock</span><strong>' + totalQty + '</strong></div><div class="kpi"><span>Valor de inventario</span><strong>' + money(value) + '</strong></div><div class="kpi"><span>Con precio fijo</span><strong>' + nFixed + "</strong></div></div>" +
     '<div id="inv-table" class="stack" style="gap:12px">' + filters +
-    '<div id="inv-results" class="stack" style="gap:12px"><span class="muted" style="font-size:13px">' + list.length + (list.length === 1 ? " resultado" : " resultados") + "</span>" +
-    '<div class="tbl-box"><table class="tbl" style="min-width:900px"><thead><tr><th>Carta</th><th>Cantidad</th><th>Precio plataforma</th><th>Precio fijo</th><th>Precio en tienda</th><th></th></tr></thead><tbody>' + (rows || '<tr><td colspan="6" class="muted" style="text-align:center;padding:28px">Sin resultados con estos filtros.</td></tr>') + "</tbody></table></div></div></div>" +
+    '<div id="inv-results" class="stack" style="gap:12px"><div class="row" style="justify-content:space-between;gap:10px;flex-wrap:wrap"><span class="muted" style="font-size:13px">' + list.length + (list.length === 1 ? " resultado" : " resultados") + " · " + items.filter(function (i) { return i.noCredit; }).length + " con crédito bloqueado</span>" + (list.length ? '<div class="row" style="gap:8px"><span style="font-size:13px">Para ' + (list.length === 1 ? "la carta filtrada" : "las " + list.length + " cartas filtradas") + ':</span><button type="button" class="btn sm" data-act="ncBulk" data-v="1">Bloquear crédito</button><button type="button" class="btn sm" data-act="ncBulk" data-v="0">Permitir crédito</button></div>' : "") + "</div>" +
+    '<div class="tbl-box"><table class="tbl" style="min-width:900px"><thead><tr><th>Carta</th><th>Cantidad</th><th>Precio plataforma</th><th>Precio fijo</th><th>Precio en tienda</th>' + NC_TH + '<th></th></tr></thead><tbody>' + (rows || '<tr><td colspan="7" class="muted" style="text-align:center;padding:28px">Sin resultados con estos filtros.</td></tr>') + "</tbody></table></div></div></div>" +
     '<p class="muted" style="margin:0;font-size:13px">Precio en tienda = precio plataforma (US$) × tipo de cambio × (1 + ganancia) × % de la condición. «Valor de inventario» es la suma del precio en tienda por la cantidad de todas tus cartas.</p>';
 }
 function priceModal(s, it) {
@@ -2216,7 +2220,7 @@ function placeOrder(note) {
   });
   var o = { id: uid("ord"), storeId: s.id, number: s.nextOrder++, buyer: { id: db.buyer.id, name: db.buyer.name, email: db.buyer.email, phone: db.buyer.phone || "" }, items: items, status: "pendiente", createdAt: Date.now(), note: note || "" };
   o.total = items.reduce(function (a, i) { return a + i.unit * i.qty; }, 0);
-  if (ui.useCredit && typeof myCredit === "function") { var mc0 = myCredit(); if (mc0.avail > 0) o.creditUsed = Math.round(Math.min(mc0.avail, o.total) * 100) / 100; ui.useCredit = false; }
+  if (ui.useCredit && typeof myCredit === "function") { var mc0 = myCredit(); if (mc0.avail > 0) o.creditUsed = Math.round(Math.min(mc0.avail, orderCreditable(o)) * 100) / 100; if (!(o.creditUsed > 0)) delete o.creditUsed; ui.useCredit = false; }
   db.orders.push(o); db.carts[s.id] = []; ui.lastOrder = o.id; ui.storeTab = "confirm"; saveDB(); render(); window.scrollTo(0, 0);
 }
 function copyText(t, okMsg) {
@@ -2487,19 +2491,19 @@ function admProducts(s) {
   var pieces = all.reduce(function (a, p) { return a + p.qty; }, 0), value = all.reduce(function (a, p) { return a + p.qty * Number(p.price); }, 0);
   var rows = all.map(function (p) {
     var del = ui.confirmDel === p.id;
-    return '<tr><td><div class="row" style="gap:10px;flex-wrap:nowrap"><div class="thumb pthumb">' + prodPic(p) + '</div><div style="min-width:0"><strong>' + esc(p.name) + "</strong>" + (p.desc ? '<br><span class="muted" style="font-size:12px">' + esc(p.desc) + "</span>" : "") + "</div></div></td>" +
+    return '<tr><td><div class="row" style="gap:10px;flex-wrap:nowrap"><div class="thumb pthumb">' + prodPic(p) + '</div><div style="min-width:0"><strong>' + esc(p.name) + "</strong>" + ncTag(p) + (p.desc ? '<br><span class="muted" style="font-size:12px">' + esc(p.desc) + "</span>" : "") + "</div></div></td>" +
       "<td>" + esc(p.category) + "</td>" +
       '<td><label class="sr" for="pp-' + p.id + '">Precio</label><input id="pp-' + p.id + '" class="qty-inp mono" style="width:104px" type="number" min="0" step="1" value="' + p.price + '" data-change="prodPrice" data-id="' + p.id + '"></td>' +
       '<td><label class="sr" for="pq-' + p.id + '">Cantidad</label><input id="pq-' + p.id + '" class="qty-inp num" type="number" min="0" value="' + p.qty + '" data-change="prodQty" data-id="' + p.id + '">' + (p.qty === 0 ? ' <span class="pill warn">agotado</span>' : "") + "</td>" +
-      '<td><div class="row" style="gap:6px;flex-wrap:nowrap"><button type="button" class="btn sm" data-act="prodEdit" data-id="' + p.id + '">Editar</button>' +
+      ncCell("prod", p) + '<td><div class="row" style="gap:6px;flex-wrap:nowrap"><button type="button" class="btn sm" data-act="prodEdit" data-id="' + p.id + '">Editar</button>' +
       (del ? '<span style="font-size:13px">¿Eliminar?</span><button type="button" class="btn sm danger" data-act="prodDel" data-id="' + p.id + '">Sí</button><button type="button" class="btn sm" data-act="invDelCancel">No</button>' : '<button type="button" class="btn sm danger" data-act="prodDelAsk" data-id="' + p.id + '">Eliminar</button>') + "</div></td></tr>";
   }).join("");
   return '<div class="head"><div><h1>Otros productos</h1><p class="muted" style="margin:0">Micas, producto sellado, accesorios o lo que quieras vender. Estos productos no se conectan a la plataforma de precios: tú pones el precio.</p></div>' +
     '<button type="button" class="btn pri" data-act="prodNew">Agregar producto</button></div>' +
     catManagerHTML(s) + '<div class="kpis"><div class="kpi"><span>Productos</span><strong>' + all.length + '</strong></div><div class="kpi"><span>Piezas en stock</span><strong>' + pieces + '</strong></div><div class="kpi"><span>Valor al público</span><strong>' + money(value) + "</strong></div></div>" +
-    '<div class="tbl-box"><table class="tbl" style="min-width:820px"><thead><tr><th>Producto</th><th>Categoría</th><th>Precio (MXN)</th><th>Cantidad</th><th></th></tr></thead><tbody>' + (rows || '<tr><td colspan="5" class="muted" style="text-align:center;padding:28px">Aún no tienes productos.</td></tr>') + "</tbody></table></div>";
+    '<div class="tbl-box"><table class="tbl" style="min-width:820px"><thead><tr><th>Producto</th><th>Categoría</th><th>Precio (MXN)</th><th>Cantidad</th>' + NC_TH + '<th></th></tr></thead><tbody>' + (rows || '<tr><td colspan="6" class="muted" style="text-align:center;padding:28px">Aún no tienes productos.</td></tr>') + "</tbody></table></div>";
 }
-function prodFromForm() { var g = grab(["pd-name", "pd-cat", "pd-price", "pd-qty", "pd-desc"]); var d = ui.modal.data; d.name = (g["pd-name"] || "").trim(); d.category = (g["pd-cat"] || "").trim(); d.price = g["pd-price"] === "" ? null : Number(g["pd-price"]); d.qty = g["pd-qty"] === "" ? 0 : parseInt(g["pd-qty"], 10); d.desc = g["pd-desc"] || ""; }
+function prodFromForm() { var _nc = document.getElementById("pd-nocredit"); if (_nc && ui.modal && ui.modal.data) ui.modal.data.noCredit = _nc.checked; var g = grab(["pd-name", "pd-cat", "pd-price", "pd-qty", "pd-desc"]); var d = ui.modal.data; d.name = (g["pd-name"] || "").trim(); d.category = (g["pd-cat"] || "").trim(); d.price = g["pd-price"] === "" ? null : Number(g["pd-price"]); d.qty = g["pd-qty"] === "" ? 0 : parseInt(g["pd-qty"], 10); d.desc = g["pd-desc"] || ""; }
 
 /* ----- Carga CSV: elegir entre cartas y otros productos ----- */
 var PROD_HEADERS = "nombre,categoria,precio,cantidad,descripcion";
@@ -2735,6 +2739,7 @@ function prodModal(s, m) {
     '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px"><label class="field" for="pd-price">Precio (MXN)<input id="pd-price" type="number" min="0" step="1" required value="' + (p.price != null ? p.price : "") + '" class="mono"></label>' +
     '<label class="field" for="pd-qty">Cantidad<input id="pd-qty" type="number" min="0" step="1" required value="' + (p.qty != null ? p.qty : 1) + '" class="num"></label></div>' +
     '<label class="field" for="pd-desc">Descripción<textarea id="pd-desc" maxlength="1000" style="min-height:120px" placeholder="Lo que verá el cliente al abrir el producto">' + esc(p.desc) + "</textarea></label></div></div>" +
+    '<label class="row" for="pd-nocredit" style="gap:10px;align-items:flex-start;padding:10px;border:1px solid var(--line);border-radius:10px"><input id="pd-nocredit" type="checkbox"' + (p.noCredit ? " checked" : "") + ' style="width:20px;height:20px;flex:none"><span><strong>Bloquear crédito</strong> · no se puede pagar con crédito de la tienda<br><span class="muted" style="font-size:13px">El cliente tendrá que pagarlo con efectivo, tarjeta o transferencia.</span></span></label>' +
     '<div class="row" style="justify-content:flex-end"><button type="button" class="btn" data-act="closeModal">Cancelar</button><button type="submit" class="btn pri">Guardar producto</button></div></form></div>';
 }
 /* Detalle del producto para el cliente */
@@ -2750,7 +2755,7 @@ function prodDetailModal(s, m) {
     '<span class="muted">' + (p.qty > 0 ? p.qty + " disponibles" + (inCart ? " · " + inCart + " en tu carrito" : "") : "Agotado") + "</span>" +
     '<div class="addbox"><div style="flex:1 1 160px"><span class="muted" style="font-size:13px">' + money(Number(p.price)) + ' c/u</span><div class="price" style="font-size:26px">' + money(Number(p.price) * qty) + "</div></div>" +
     '<div class="stepper"><button type="button" data-act="pdQty" data-d="-1" aria-label="Quitar uno">−</button><span class="num">' + qty + '</span><button type="button" data-act="pdQty" data-d="1" aria-label="Agregar uno"' + (qty >= left ? " disabled" : "") + ">+</button></div>" +
-    '<button type="button" class="sbtn acc" data-act="pdAdd" data-id="' + p.id + '" data-q="' + qty + '"' + (left > 0 ? "" : " disabled") + ">" + (p.qty === 0 ? "Agotado" : left > 0 ? "Agregar al carrito" : "Ya tienes todo el stock") + "</button>" +
+    (p.noCredit ? ncStoreNote() : "") + '<button type="button" class="sbtn acc" data-act="pdAdd" data-id="' + p.id + '" data-q="' + qty + '"' + (left > 0 ? "" : " disabled") + ">" + (p.qty === 0 ? "Agotado" : left > 0 ? "Agregar al carrito" : "Ya tienes todo el stock") + "</button>" +
     '<button type="button" class="sbtn" data-act="wishToggle" data-id="p:' + p.id + '" aria-pressed="' + wished + '">' + (wished ? ICON.heartFill + "En tu wishlist" : ICON.heart + "Wishlist") + "</button></div></div></div></div>";
 }
 /* Wishlist: cartas y productos */
@@ -3162,11 +3167,11 @@ function tabCloseModal(m) {
   var head = '<div class="dlg plat sm"><button class="x" type="button" data-act="closeModal" aria-label="Cerrar">×</button><div class="stack"><h2 style="font-size:22px">Cerrar cuenta · ' + esc(tabName(t)) + "</h2>" +
     '<div class="card sumbox" style="padding:14px">' + lines + '<div class="sumrow" style="border-top:1px solid var(--line);padding-top:6px"><span>Subtotal</span><span>' + money(r.subtotal) + "</span></div>" + (r.discount ? '<div class="sumrow ok"><span>Descuentos</span><span>−' + money(r.discount) + "</span></div>" : "") + promoRows + '<div class="sumrow total"><span>Total a cobrar</span><span>' + money(r.total) + "</span></div></div>";
   if (m.step === "confirm") {
-    var paid = Math.min(d.amount, r.total), change = Math.max(0, d.amount - r.total), owe = Math.max(0, r.total - d.amount);
+    var rec = (Number(d.amount) || 0) + (Number(d.amount2) || 0), paid = Math.min(rec, r.total), change = Math.max(0, rec - r.total), owe = Math.max(0, r.total - rec);
     var who = c || clientById(d.clientId) || (d.clientId === "__new__" ? { name: t.label } : null);
     return head + '<div class="confirmbox"><strong>Revisa antes de confirmar</strong><ul>' +
       "<li>Recibido: <strong>" + money(d.amount) + "</strong>" + (d.amount ? " · " + esc(d.method) + (d.ref ? " · ref. " + esc(d.ref) : "") : "") + "</li>" +
-      (change ? "<li>Cambio a entregar: <strong>" + money(change) + "</strong></li>" : "") +
+      (d.amount2 > 0 ? "<li>Resto: <strong>" + money(d.amount2) + "</strong> · " + esc(d.method2 || "Efectivo") + "</li>" : "") + (change ? "<li>Cambio a entregar: <strong>" + money(change) + "</strong></li>" : "") +
       (owe ? '<li>Queda a deber: <strong style="color:var(--bad)">' + money(owe) + "</strong> · se suma al estado de cuenta de <strong>" + esc(who ? who.name : "") + "</strong></li>" : "<li>La cuenta queda <strong>pagada</strong>.</li>") +
       (d.note ? "<li>Nota: " + esc(d.note) + "</li>" : "") + "</ul></div>" +
       '<div class="row" style="justify-content:flex-end"><button type="button" class="btn" data-act="tabCloseBack">Volver</button><button type="button" class="btn pri" data-act="tabCloseDo">Sí, cerrar cuenta</button></div></div></div>';
@@ -3177,7 +3182,7 @@ function tabCloseModal(m) {
     '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px"><label class="field" for="tc-amount">Recibido (MXN)<input id="tc-amount" type="number" min="0" step="0.5" class="mono" value="' + (d.amount != null ? d.amount : r.total) + '"></label>' +
     '<label class="field" for="tc-method">Método<select id="tc-method">' + meth + "</select></label>" +
     '<label class="field" for="tc-ref">Referencia (si es transferencia)<input id="tc-ref" class="mono" value="' + esc(d.ref || "") + '"></label>' +
-    '<label class="field" for="tc-note">Nota<input id="tc-note" value="' + esc(d.note || "") + '" placeholder="Opcional"></label></div>' +
+    '<label class="field" for="tc-note">Nota<input id="tc-note" value="' + esc(d.note || "") + '" placeholder="Opcional"></label></div>' + tabCreditBoxHTML(t, r, d) +
     (c ? "" : (function () {
       if (d.clientId === undefined) d.clientId = tabDefaultClient(t);
       var lbl = String(t.label || "").trim(), match = lbl && clientByName(s, lbl);
@@ -3271,10 +3276,10 @@ function admInternal(s) {
   var items = (db.internal || []).filter(function (x) { return x.storeId === s.id; });
   var rows = items.map(function (x) {
     var del = ui.confirmDel === x.id;
-    return "<tr><td><strong>" + esc(x.name) + "</strong></td>" +
+    return "<tr><td><strong>" + esc(x.name) + "</strong>" + ncTag(x) + "</td>" +
       '<td><label class="sr" for="ip-' + x.id + '">Precio</label><input id="ip-' + x.id + '" class="qty-inp mono" style="width:96px" type="number" min="0" step="0.5" value="' + x.price + '" data-change="intPrice" data-id="' + x.id + '"></td>' +
       '<td><label class="sr" for="iq-' + x.id + '">Existencia</label><input id="iq-' + x.id + '" class="qty-inp num" type="number" min="0" value="' + x.qty + '" data-change="intQty" data-id="' + x.id + '">' + (x.qty <= 5 ? ' <span class="pill warn">' + (x.qty ? "pocas" : "agotado") + "</span>" : "") + "</td>" +
-      "<td>" + (del ? '<div class="row" style="gap:6px;flex-wrap:nowrap"><button type="button" class="btn sm danger" data-act="intDel" data-id="' + x.id + '">Sí, eliminar</button><button type="button" class="btn sm" data-act="invDelCancel">No</button></div>' : '<button type="button" class="btn sm danger" data-act="intDelAsk" data-id="' + x.id + '">Eliminar</button>') + "</td></tr>";
+      ncCell("int", x) + "<td>" + (del ? '<div class="row" style="gap:6px;flex-wrap:nowrap"><button type="button" class="btn sm danger" data-act="intDel" data-id="' + x.id + '">Sí, eliminar</button><button type="button" class="btn sm" data-act="invDelCancel">No</button></div>' : '<button type="button" class="btn sm danger" data-act="intDelAsk" data-id="' + x.id + '">Eliminar</button>') + "</td></tr>";
   }).join("");
   var promos = (db.promos || []).filter(function (p) { return p.storeId === s.id; }).map(function (p) {
     var live = promoLive(p), normal = promoNormal(p), del = ui.confirmDel === p.id;
@@ -3286,7 +3291,7 @@ function admInternal(s) {
       '<div class="row" style="gap:6px"><button type="button" class="btn sm" data-act="promoEdit" data-id="' + p.id + '">Editar</button>' + (del ? '<button type="button" class="btn sm danger" data-act="promoDel" data-id="' + p.id + '">Sí, eliminar</button><button type="button" class="btn sm" data-act="invDelCancel">No</button>' : '<button type="button" class="btn sm danger" data-act="promoDelAsk" data-id="' + p.id + '">Eliminar</button>') + "</div></div>";
   }).join("");
   return '<div class="head"><div><h1>Inventario interno</h1><p class="muted" style="margin:0">Lo que se consume en la tienda (bebidas, comida). Solo lo ves tú: no aparece en la página de la tienda.</p></div></div>' +
-    '<div class="tbl-box"><table class="tbl" style="min-width:560px"><thead><tr><th>Artículo</th><th>Precio (MXN)</th><th>Existencia</th><th></th></tr></thead><tbody>' + (rows || '<tr><td colspan="4" class="muted" style="text-align:center;padding:20px">Aún no tienes artículos.</td></tr>') + "</tbody></table></div>" +
+    '<div class="tbl-box"><table class="tbl" style="min-width:560px"><thead><tr><th>Artículo</th><th>Precio (MXN)</th><th>Existencia</th>' + NC_TH + '<th></th></tr></thead><tbody>' + (rows || '<tr><td colspan="5" class="muted" style="text-align:center;padding:20px">Aún no tienes artículos.</td></tr>') + "</tbody></table></div>" +
     '<form class="card row" data-submit="intAdd" style="gap:10px;align-items:flex-end"><label class="field" for="ia-name" style="flex:2 1 200px">Nuevo artículo<input id="ia-name" required maxlength="50" placeholder="Ej. Té helado"></label><label class="field" for="ia-price" style="flex:1 1 110px">Precio<input id="ia-price" type="number" min="0" step="0.5" required class="mono"></label><label class="field" for="ia-qty" style="flex:1 1 110px">Existencia<input id="ia-qty" type="number" min="0" value="0" class="num"></label><button type="submit" class="btn pri">Agregar</button></form>' +
     '<div class="head" style="margin-top:12px"><div><h2 style="font-size:22px">Promociones</h2><p class="muted" style="margin:0">Se aplican solas al cerrar una cuenta, eligiendo la combinación que más le ahorra al cliente.</p></div><button type="button" class="btn pri" data-act="promoNew">Nueva promoción</button></div>' +
     (promos ? '<div class="promogrid">' + promos + "</div>" : '<p class="muted">Aún no tienes promociones.</p>');
@@ -3389,6 +3394,7 @@ Object.assign(ACT, {
     if (!t.clientId && d.clientId) t.clientId = d.clientId;
     var paid = Math.min(d.amount, r.total);
     if (paid > 0) t.payments.push({ id: uid("tp"), amount: paid, method: d.method, ref: d.ref, note: d.note, date: Date.now() });
+    var p2 = Math.min(Number(d.amount2) || 0, Math.max(0, r.total - paid)); if (p2 > 0) { t.payments.push({ id: uid("tp"), amount: p2, method: d.method2 || "Efectivo", ref: d.ref, note: d.note, date: Date.now() }); paid += p2; }
     t.status = "cerrada"; t.closedAt = Date.now(); t.subtotal = r.subtotal; t.applied = r.applied; t.total = r.total; t.note = d.note;
     var owe = Math.max(0, r.total - paid), c = clientById(t.clientId);
     saveDB(); ui.modal = null; ui.tabId = null; render();
@@ -3420,7 +3426,7 @@ Object.assign(ACT, {
       .catch(function () { toast("Sin conexión con Banxico. Se mantiene el último valor ($" + s.pricing.fixValue.toFixed(2) + ")."); });
   }
 });
-function readTabCloseForm() { var g = grab(["tc-amount", "tc-method", "tc-ref", "tc-note", "tc-client"]), d = ui.modal.data; if (g["tc-amount"] != null) d.amount = g["tc-amount"] === "" ? 0 : Number(g["tc-amount"]); if (g["tc-method"]) d.method = g["tc-method"]; if (g["tc-ref"] != null) d.ref = g["tc-ref"]; if (g["tc-note"] != null) d.note = g["tc-note"]; if (g["tc-client"] != null) d.clientId = g["tc-client"]; }
+function readTabCloseForm() { var _a2 = document.getElementById("tc-amount2"), _m2 = document.getElementById("tc-method2"); if (ui.modal && ui.modal.data) { if (_a2) ui.modal.data.amount2 = _a2.value === "" ? 0 : Math.max(0, Number(_a2.value) || 0); if (_m2) ui.modal.data.method2 = _m2.value; } var g = grab(["tc-amount", "tc-method", "tc-ref", "tc-note", "tc-client"]), d = ui.modal.data; if (g["tc-amount"] != null) d.amount = g["tc-amount"] === "" ? 0 : Number(g["tc-amount"]); if (g["tc-method"]) d.method = g["tc-method"]; if (g["tc-ref"] != null) d.ref = g["tc-ref"]; if (g["tc-note"] != null) d.note = g["tc-note"]; if (g["tc-client"] != null) d.clientId = g["tc-client"]; }
 Object.assign(SUBMIT, {
   tabCreate: function (f) {
     var s = curStore(), cid = f.querySelector("#tn-client").value || null, lab = f.querySelector("#tn-label"), m = ui.modal;
@@ -4796,8 +4802,9 @@ Object.assign(ACT, {
   var prevCart = storeCart;
   storeCart = function (s) {
     var h = prevCart(s), mc = db.buyer ? myCredit() : null; if (!mc || !(mc.avail > 0)) return h;
-    var tot = cartLines(s).reduce(function (a, x) { return a + (x.unit || 0) * x.line.qty; }, 0), use = ui.useCredit ? r2(Math.min(mc.avail, tot)) : 0;
+    var cl0 = cartLines(s), tot = cl0.reduce(function (a, x) { return a + (x.unit || 0) * x.line.qty; }, 0), blk0 = cl0.filter(cartLineBlocked), elig = r2(cl0.reduce(function (a, x) { return a + (cartLineBlocked(x) ? 0 : (x.unit || 0) * x.line.qty); }, 0)), use = ui.useCredit ? r2(Math.min(mc.avail, elig)) : 0;
     var box = '<label class="row" style="gap:10px;min-height:40px" for="use-credit"><input id="use-credit" type="checkbox" data-change="useCredit" style="width:20px;height:20px;accent-color:var(--s-accent)"' + (ui.useCredit ? " checked" : "") + "> Usar mi crédito en tienda (disponible " + money(mc.avail) + ")</label>" +
+      (blk0.length ? '<p style="margin:0;font-size:14px"><span class="pill bad" style="font-size:12px">' + NC_NOTE + "</span> " + esc(blk0.map(function (x) { return x.title; }).join(", ")) + ". El crédito solo cubre lo demás" + (elig > 0 ? " (" + money(elig) + ")" : "") + ".</p>" : "") +
       (use ? '<p style="margin:0">Se descuentan <strong>' + money(use) + "</strong> de crédito · quedan por pagar <strong>" + money(r2(tot - use)) + "</strong>" + (tot - use < 0.005 ? " (tu pedido queda pagado)" : "") + "</p>" : "");
     var k = '<div class="row" style="justify-content:space-between"><div><span class="muted">Total</span>';
     return h.indexOf(k) >= 0 ? h.replace(k, box + k) : h;
@@ -5103,6 +5110,73 @@ Object.assign(CHANGE, {
     saveDB(); setTimeout(render, 0);
   }
 });
+/* ---- Bloquear crédito: productos que no se pueden pagar con crédito de la tienda ---- */
+var NC_NOTE = "No se puede pagar con crédito de tienda";
+function ncTag(x) { return x && x.noCredit ? ' <span class="pill bad" style="font-size:11px;padding:1px 7px">Crédito bloqueado</span>' : ""; }
+function ncCell(kind, x) {
+  return '<td style="text-align:center"><input type="checkbox" data-change="noCredit" data-kind="' + kind + '" data-id="' + x.id + '"' + (x.noCredit ? " checked" : "") + ' style="width:20px;height:20px" aria-label="Bloquear crédito" title="Marcado = no se puede pagar con crédito de la tienda"></td>';
+}
+var NC_TH = '<th style="text-align:center" title="Marcado = no se puede pagar con crédito de la tienda">Bloquear crédito<br><span style="font-weight:400;text-transform:none;letter-spacing:0;font-size:11px">no se paga con crédito</span></th>';
+function ncStoreNote() { return '<p class="pill bad" style="white-space:normal;border-radius:8px;margin:0;padding:6px 10px;font-size:13px">' + NC_NOTE + "</p>"; }
+function ncOfTabLine(l) {
+  if (l.kind === "int") { var x = intById(l.refId); return !!(x && x.noCredit); }
+  if (l.kind === "card") { var it = (db.inventory || []).filter(function (i) { return i.id === l.refId; })[0]; return !!(it && it.noCredit); }
+  if (l.kind === "prod") { var p = prodById(l.refId); return !!(p && p.noCredit); }
+  return false;
+}
+function tabCreditInfo(t, r) {
+  r = r || computeTab(t);
+  var bl = t.lines.filter(ncOfTabLine), blocked = r2(bl.reduce(function (a, l) { return a + tabLineTotal(l); }, 0));
+  return { blocked: blocked, allowed: r2(Math.max(0, r.total - blocked)), names: bl.map(function (l) { return l.name; }) };
+}
+function tabCreditBoxHTML(t, r, d) {
+  var ci = tabCreditInfo(t, r); if (!(ci.blocked > 0)) return "";
+  var meth = ["Efectivo", "Transferencia", "Tarjeta", "Depósito"].map(function (x) { return "<option" + (d.method2 === x ? " selected" : "") + ">" + x + "</option>"; }).join("");
+  return '<div class="card stack" style="padding:12px;border-left:4px solid var(--bad)"><p style="margin:0;font-size:14px">Con <strong>crédito en tienda</strong> solo se pueden pagar <strong>' + money(ci.allowed) + "</strong>. " +
+    "<strong>" + esc(ci.names.join(", ")) + "</strong> (" + money(ci.blocked) + ") tienen el crédito bloqueado: cóbralos aquí con otra forma de pago.</p>" +
+    '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px"><label class="field" for="tc-amount2">Resto recibido (MXN)<input id="tc-amount2" type="number" min="0" step="0.5" class="mono" value="' + (d.amount2 != null ? d.amount2 : "") + '" placeholder="0"></label>' +
+    '<label class="field" for="tc-method2">Método del resto<select id="tc-method2">' + meth + "</select></label></div></div>";
+}
+function orderCreditable(o) {
+  return r2((o.items || []).reduce(function (a, i) {
+    var x = i.prodId ? prodById(i.prodId) : (db.inventory || []).filter(function (z) { return z.id === i.invId; })[0];
+    return a + (x && x.noCredit ? 0 : i.unit * i.qty);
+  }, 0));
+}
+function cartLineBlocked(x) { return !!((x.prod && x.prod.noCredit) || (x.it && x.it.noCredit)); }
+Object.assign(CHANGE, {
+  noCredit: function (el) {
+    var k = el.dataset.kind, id = el.dataset.id, s = curStore(), x, name;
+    if (k === "inv") { x = (db.inventory || []).filter(function (i) { return i.id === id; })[0]; name = x && printOf(x.printId).name; }
+    else if (k === "prod") { x = prodById(id); name = x && x.name; }
+    else { x = intById(id); name = x && x.name; }
+    if (!x) return;
+    x.noCredit = el.checked;
+    auditLog(s.id, "Crédito de tienda", (el.checked ? "Bloqueó" : "Permitió") + " el pago con crédito de «" + name + "»", tabAuditUser());
+    saveDB(); setTimeout(render, 0);
+  }
+});
+Object.assign(ACT, {
+  ncBulk: function (el) {
+    var on = el.dataset.v === "1", ids = ui._invIds || [], s = curStore(), n = 0;
+    (db.inventory || []).forEach(function (i) { if (ids.indexOf(i.id) >= 0 && !!i.noCredit !== on) { i.noCredit = on; n++; } });
+    if (!n) { toast("No hubo cambios"); return; }
+    auditLog(s.id, "Crédito de tienda", (on ? "Bloqueó" : "Permitió") + " el pago con crédito de " + n + " cartas", tabAuditUser());
+    saveDB(); render(); toast((on ? "Crédito bloqueado en " : "Crédito permitido en ") + n + " cartas");
+  }
+});
+(function () {
+  var prevNext = SUBMIT.tabCloseNext;
+  SUBMIT.tabCloseNext = function (f) {
+    var meth = (document.getElementById("tc-method") || {}).value, amt = Number((document.getElementById("tc-amount") || {}).value) || 0;
+    var t = ui.modal && tabOf(ui.modal.id);
+    if (t && meth === "Crédito en tienda" && amt > 0) {
+      var ci = tabCreditInfo(t);
+      if (amt > ci.allowed + 0.005) { toast("Con crédito solo se pueden pagar " + money(ci.allowed) + ". Cobra el resto con otra forma de pago."); return; }
+    }
+    return prevNext.apply(this, arguments);
+  };
+})();
 window.addEventListener("hashchange", function () { applyRoute(); });
 db.stores.forEach(function (x) { if (x.pricing.fxMode !== "manual") { x.pricing.fxMode = "manual"; x.pricing.fx = x.pricing.manualFx || x.pricing.fx; } });
 if (!db.blankDone) { (function () { var s = db.stores.filter(function (x) { return x.id === "store-dr"; })[0] || db.stores[0]; db.stores = [s]; ["inventory","products","orders","events","payments","internal","promos","clients","tabs","clientPays","audit"].forEach(function (k) { db[k] = []; }); db.carts = {}; db.wishlists = {}; db.wishMeta = {}; db.buyerInfo = {}; db.buyer = null; db.wishSeeded = true; s.categories = []; s.nextOrder = 1001; s.theme.slides = []; s.adminEmail = ""; s.info.address = ""; s.info.whatsapp = ""; s.info.hours = ""; db.blankDone = true; })(); }
@@ -5632,7 +5706,7 @@ placeOrder = function (note) {
   }).then(function (n) {
     var o = { id: uid("ord"), storeId: s.id, number: n, buyer: { id: b.id, name: b.name, email: b.email, phone: b.phone || "" }, items: items, status: "pendiente", createdAt: Date.now(), note: note || "" };
     o.total = items.reduce(function (a, i) { return a + i.unit * i.qty; }, 0);
-    if (ui.useCredit && db.myCredit && db.myCredit.avail > 0) { o.creditUsed = Math.round(Math.min(db.myCredit.avail, o.total) * 100) / 100; ui.useCredit = false; }
+    if (ui.useCredit && db.myCredit && db.myCredit.avail > 0) { o.creditUsed = Math.round(Math.min(db.myCredit.avail, orderCreditable(o)) * 100) / 100; if (!(o.creditUsed > 0)) delete o.creditUsed; ui.useCredit = false; }
     return r.ped.doc(o.id).set({ uid: FB.user.uid, json: JSON.stringify(o), at: Date.now() }).then(function () { return o; });
   }).then(function (o) {
     if (!db.orders.some(function (x) { return x.id === o.id; })) db.orders.push(o);
